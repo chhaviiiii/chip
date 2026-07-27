@@ -1,0 +1,58 @@
+// A token bucket per client, held in memory.
+//
+// This is deliberately not a general-purpose limiter. It exists for one reason: room
+// creation makes unauthenticated outbound calls to Nominatim and Overpass, both of
+// which ban by IP. Without a cap here, one script pointed at POST /api/room gets the
+// whole server cut off from the map data.
+
+const SWEEP_EVERY = 5 * 60_000;
+
+export function createLimiter({ capacity, refillMs, now = Date.now }) {
+  const buckets = new Map();
+  let lastSweep = now();
+
+  function sweep(t) {
+    // A bucket that has had time to refill completely is indistinguishable from a
+    // fresh one, so it can be dropped rather than held forever.
+    const idleFor = capacity * refillMs;
+    for (const [key, bucket] of buckets) {
+      if (t - bucket.updated > idleFor) buckets.delete(key);
+    }
+    lastSweep = t;
+  }
+
+  return function take(key) {
+    const t = now();
+    if (t - lastSweep > SWEEP_EVERY) sweep(t);
+
+    let bucket = buckets.get(key);
+    if (!bucket) {
+      bucket = { tokens: capacity, updated: t };
+      buckets.set(key, bucket);
+    }
+
+    const earned = Math.floor((t - bucket.updated) / refillMs);
+    if (earned > 0) {
+      bucket.tokens = Math.min(capacity, bucket.tokens + earned);
+      bucket.updated += earned * refillMs;
+    }
+
+    if (bucket.tokens <= 0) {
+      const retryAfter = Math.ceil((bucket.updated + refillMs - t) / 1000);
+      return { ok: false, retryAfter: Math.max(1, retryAfter) };
+    }
+
+    bucket.tokens -= 1;
+    return { ok: true };
+  };
+}
+
+// Behind a proxy the socket address is the proxy's. X-Forwarded-For is trivially
+// spoofed, so it is only consulted when the deployment explicitly opts in.
+export function clientKey(req) {
+  if (process.env.TRUST_PROXY === '1') {
+    const forwarded = req.headers['x-forwarded-for'];
+    if (forwarded) return forwarded.split(',')[0].trim();
+  }
+  return req.socket.remoteAddress ?? 'unknown';
+}

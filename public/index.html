@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Chip: decide together, without the awkward bit</title>
+  <meta name="description" content="Find the number everyone's actually comfortable with, before you ask." />
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <main>
+    <h1>Decide together, without the awkward bit.</h1>
+    <p class="lede">
+      Everyone answers in private. Nothing is shown until the last person is in,
+      so no one answer sets the tone for the rest.
+    </p>
+
+    <form id="create">
+      <div class="field">
+        <label>What you're deciding</label>
+        <div class="choice">
+          <label class="opt">
+            <input type="radio" name="kind" value="gift" checked />
+            <span>
+              <strong>Chip in for a gift</strong>
+              <span class="hint">Just the money question.</span>
+            </span>
+          </label>
+          <label class="opt">
+            <input type="radio" name="kind" value="plan" />
+            <span>
+              <strong>Pick a place</strong>
+              <span class="hint">We find what's nearby. Everyone ticks what they like.</span>
+            </span>
+          </label>
+        </div>
+      </div>
+
+      <div id="planFields" hidden>
+        <div class="field">
+          <label for="where">Roughly where</label>
+          <div class="share">
+            <input type="text" id="where" maxlength="120" autocomplete="off"
+                   placeholder="Williamsburg, Brooklyn" />
+            <button type="button" class="ghost" id="useLocation">Use my location</button>
+          </div>
+          <p class="small muted" id="whereHint" style="margin: 0.5rem 0 0">
+            A neighbourhood, address or postcode.
+          </p>
+        </div>
+
+        <div class="field">
+          <label for="category">Looking for</label>
+          <div class="choice choice-inline">
+            <label class="opt"><input type="radio" name="category" value="dinner" checked /><span>Dinner</span></label>
+            <label class="opt"><input type="radio" name="category" value="drinks" /><span>Drinks</span></label>
+            <label class="opt"><input type="radio" name="category" value="coffee" /><span>Coffee</span></label>
+            <label class="opt"><input type="radio" name="category" value="activity" /><span>Something to do</span></label>
+          </div>
+        </div>
+
+        <div class="field">
+          <label class="opt">
+            <input type="checkbox" id="covered" />
+            <span>
+              <strong>Someone else is paying</strong>
+              <span class="hint">Skip the money question. Everyone just picks a place.</span>
+            </span>
+          </label>
+        </div>
+      </div>
+
+      <div class="field" id="giftFields">
+        <label for="recipient">Who's it for</label>
+        <div class="choice choice-inline">
+          <label class="opt"><input type="radio" name="recipient" value="any" checked /><span>Not sure</span></label>
+          <label class="opt"><input type="radio" name="recipient" value="friend" /><span>A friend</span></label>
+          <label class="opt"><input type="radio" name="recipient" value="partner" /><span>A partner</span></label>
+          <label class="opt"><input type="radio" name="recipient" value="colleague" /><span>A colleague</span></label>
+        </div>
+        <p class="small muted" style="margin: 0.5rem 0 0">
+          Only used to suggest ideas once you've agreed an amount.
+        </p>
+      </div>
+
+      <div class="field">
+        <label for="title">What's it for</label>
+        <input type="text" id="title" name="title" maxlength="80" required
+               placeholder="Leaving gift for Priya" autocomplete="off" />
+      </div>
+
+      <div class="field">
+        <label for="size">How many people, including you</label>
+        <input type="number" id="size" name="size" min="4" max="50" value="8" required />
+        <p class="small muted" style="margin: 0.5rem 0 0">
+          Four is the minimum. Below that the results give away who said what.
+        </p>
+      </div>
+
+      <div class="field">
+        <label for="closesIn">Close it automatically</label>
+        <div class="choice choice-inline">
+          <label class="opt"><input type="radio" name="closesIn" value="" checked /><span>No deadline</span></label>
+          <label class="opt"><input type="radio" name="closesIn" value="24" /><span>Tomorrow</span></label>
+          <label class="opt"><input type="radio" name="closesIn" value="72" /><span>3 days</span></label>
+          <label class="opt"><input type="radio" name="closesIn" value="168" /><span>A week</span></label>
+        </div>
+        <p class="small muted" style="margin: 0.5rem 0 0">
+          Opens with whoever has answered, as long as that's at least four.
+        </p>
+      </div>
+
+      <button type="submit">Create the link</button>
+      <p class="error" id="error" role="alert"></p>
+    </form>
+
+    <hr />
+
+    <ol class="steps">
+      <li>You get a link. Paste it in the group chat.</li>
+      <li>Everyone answers in private. No login, no names.</li>
+      <li>When the last person is in, you all see the result at once.</li>
+    </ol>
+
+    <p class="small muted">
+      Your answer is never shown next to your name, not even to whoever set this up.
+    </p>
+  </main>
+
+  <script src="/app.js"></script>
+  <script>
+    const form = document.getElementById('create');
+    const errorEl = document.getElementById('error');
+    const button = form.querySelector('button[type="submit"]');
+
+    const chosenKind = () => form.querySelector('input[name="kind"]:checked').value;
+
+    // Set by "Use my location". Coordinates beat the text box when both are present.
+    let point = null;
+
+    for (const radio of form.querySelectorAll('input[name="kind"]')) {
+      radio.addEventListener('change', () => {
+        const isPlan = chosenKind() === 'plan';
+        document.getElementById('planFields').hidden = !isPlan;
+        document.getElementById('giftFields').hidden = isPlan;
+        document.getElementById('title').placeholder = isPlan
+          ? 'Team dinner Thursday'
+          : 'Leaving gift for Priya';
+      });
+    }
+
+    const locateButton = document.getElementById('useLocation');
+    const whereInput = document.getElementById('where');
+    const whereHint = document.getElementById('whereHint');
+
+    // Typing somewhere specific should win over a stale coordinate from earlier.
+    whereInput.addEventListener('input', () => {
+      point = null;
+      locateButton.textContent = 'Use my location';
+    });
+
+    locateButton.addEventListener('click', () => {
+      if (!navigator.geolocation) {
+        whereHint.textContent = "This browser can't do that. Type where instead.";
+        return;
+      }
+
+      locateButton.disabled = true;
+      locateButton.textContent = 'Locating…';
+
+      navigator.geolocation.getCurrentPosition(
+        ({ coords }) => {
+          point = { lat: coords.latitude, lon: coords.longitude };
+          whereInput.value = '';
+          whereInput.placeholder = 'Using where you are now';
+          whereHint.textContent = "Got it. We'll look around you. Type an address to override.";
+          locateButton.disabled = false;
+          locateButton.textContent = 'Located';
+        },
+        () => {
+          whereHint.textContent = "Couldn't get your location. Type where instead.";
+          locateButton.disabled = false;
+          locateButton.textContent = 'Use my location';
+        },
+        { timeout: 10_000 }
+      );
+    });
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      errorEl.textContent = '';
+      const isPlan = chosenKind() === 'plan';
+      button.disabled = true;
+      // Geocoding plus a venue lookup takes a couple of seconds, and a dead button
+      // with no explanation reads as broken.
+      button.textContent = isPlan ? 'Finding places nearby…' : 'Creating…';
+
+      try {
+        const res = await api('/api/room', {
+          method: 'POST',
+          body: {
+            title: document.getElementById('title').value,
+            size: Number(document.getElementById('size').value),
+            kind: chosenKind(),
+            where: whereInput.value,
+            lat: point?.lat,
+            lon: point?.lon,
+            category: form.querySelector('input[name="category"]:checked').value,
+            budget: !document.getElementById('covered').checked,
+            recipient: form.querySelector('input[name="recipient"]:checked').value,
+            closesIn: Number(form.querySelector('input[name="closesIn"]:checked').value) || null,
+          },
+        });
+        // Stash the organizer's token so they land on the slider as a participant,
+        // not as a spectator -- they chip in like everyone else.
+        saveToken(res.id, res.token);
+        location.href = `/r/${res.id}`;
+      } catch (err) {
+        errorEl.textContent = err.message;
+        button.disabled = false;
+        button.textContent = 'Create the link';
+      }
+    });
+  </script>
+</body>
+</html>

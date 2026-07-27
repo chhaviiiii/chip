@@ -1,0 +1,14 @@
+node_modules/
+
+# Local secrets. The Foursquare key lives here.
+.env
+
+# Claude Code can record command lines here, which may contain secrets.
+.claude/settings.local.json
+
+# SQLite state
+chip.db
+chip.db-shm
+chip.db-wal
+
+.DS_Store

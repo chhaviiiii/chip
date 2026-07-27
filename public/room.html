@@ -1,0 +1,632 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Chip</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="stylesheet" href="/style.css" />
+  <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+</head>
+<body>
+  <main>
+    <p class="small muted" id="kicker"></p>
+    <h1 id="title">&nbsp;</h1>
+
+    <!-- 1. Haven't answered yet -->
+    <section id="ask" hidden>
+      <div id="moneyBlock">
+        <p class="lede" style="margin-bottom: 1.5rem">
+          What's the most you'd be happy to spend? Nobody sees your number.
+        </p>
+
+        <div class="amount tabular" id="amountLabel">$40</div>
+        <input type="range" id="slider" min="0" max="200" step="5" value="40"
+               aria-label="The most you'd be happy to spend" />
+        <div class="range-ends"><span>Can't this time</span><span>$200</span></div>
+
+        <p class="small muted" style="margin: 1.5rem 0">
+          A smaller number costs you nothing. You still count at every amount up to it.
+        </p>
+      </div>
+
+      <div id="planBlock" hidden>
+        <hr id="planRule" />
+        <label>Which of these would you go to?</label>
+        <p class="small muted" style="margin: -0.1rem 0 0.9rem">
+          Near <span id="placeLabel"></span>. Tick as many as you like.
+          Nobody sees your picks, only the totals.
+        </p>
+        <div id="map"></div>
+        <div id="ballot"></div>
+
+        <hr />
+        <label>Anything the group should work around?</label>
+        <p class="small muted" style="margin: -0.1rem 0 0.9rem">
+          Only the totals are shown, never who. Skip if none apply.
+        </p>
+        <div id="needs" class="needs"></div>
+      </div>
+
+      <button id="submit">Done</button>
+      <p class="error" id="error" role="alert"></p>
+    </section>
+
+    <!-- 2. Answered, waiting on the rest -->
+    <section id="waiting" hidden>
+      <p class="waiting" id="waitingCount"></p>
+      <p class="muted">
+        Nothing is shown to anyone, including you, until the last person is in.
+      </p>
+
+      <div class="field" style="margin-top: 2rem">
+        <label for="shareLink">Send this to the rest</label>
+        <div class="share">
+          <input type="text" id="shareLink" readonly />
+          <button class="ghost" id="copyLink">Copy</button>
+        </div>
+      </div>
+
+      <p class="small muted">
+        <span id="yourLine" class="tabular"></span>
+        <button class="link" id="changeAnswer" type="button">Change it</button>
+      </p>
+      <p class="small muted" id="deadlineNote"></p>
+
+      <div id="closeBlock" hidden>
+        <hr />
+        <p class="small muted" id="closeNote"></p>
+        <button class="ghost" id="closeNow">Close it and show the results</button>
+        <p class="error" id="closeError" role="alert"></p>
+      </div>
+    </section>
+
+    <!-- 3. Everyone's in -->
+    <section id="result" hidden>
+      <div class="callout">
+        <p class="headline" id="summary"></p>
+        <p class="small muted" id="subline" style="margin: 0"></p>
+      </div>
+
+      <section id="venueResult" hidden>
+        <h2>Where you're going</h2>
+        <p class="small muted" id="venueNote"></p>
+        <div id="venueList"></div>
+        <p class="small muted" id="needsLine"></p>
+        <hr />
+      </section>
+
+      <section id="ideaSection" hidden>
+        <h2 id="ideaHeading">Ideas at that budget</h2>
+        <p class="small muted">
+          Tick anything you like. This round is open, so you can all see it change.
+        </p>
+        <div id="ideaList"></div>
+        <hr />
+      </section>
+
+      <section id="curveSection">
+        <h2 id="curveHeading">What the gift adds up to</h2>
+        <p class="small muted">Rounded to the nearest <span id="stepNote"></span> so nobody's exact answer shows.</p>
+        <div class="curve" id="curve"></div>
+        <hr />
+      </section>
+
+      <div class="field">
+        <label for="message">Paste this back in the chat</label>
+        <div class="share">
+          <input type="text" id="message" readonly />
+          <button class="ghost" id="copyMessage">Copy</button>
+        </div>
+      </div>
+
+      <p class="small muted" id="moneyNote">
+        Chip doesn't handle the money. Collect it however you normally do.
+      </p>
+
+      <hr />
+      <p><a href="/">Start one for another group →</a></p>
+    </section>
+
+    <!-- Deadline passed without enough answers -->
+    <section id="expired" hidden>
+      <p class="waiting">Not enough answers in time.</p>
+      <p class="muted">
+        This one closed with fewer than four people, and four is the minimum before
+        results can be shown without giving away who said what.
+      </p>
+      <p><a href="/">Start another one</a></p>
+    </section>
+
+    <!-- Error / gone -->
+    <section id="dead" hidden>
+      <p class="muted" id="deadMessage"></p>
+      <p><a href="/">Start a new one →</a></p>
+    </section>
+  </main>
+
+  <script src="/app.js"></script>
+  <script>
+    const roomId = location.pathname.split('/').pop();
+    const token = ensureToken(roomId);
+
+    const $ = (id) => document.getElementById(id);
+    const money = (v) => `$${v}`;
+    const show = (id) => {
+      for (const s of ['ask', 'waiting', 'result', 'expired', 'dead']) $(s).hidden = s !== id;
+    };
+
+    let pollTimer = null;
+    // Set when someone clicks "Change it", so the poll doesn't yank them back to the
+    // waiting screen mid-edit.
+    let editing = false;
+
+    let ballotBuilt = false;
+    let map = null;
+    const markers = new Map();
+
+    function buildBallot(state) {
+      if (ballotBuilt) return;
+      ballotBuilt = true;
+
+      $('placeLabel').textContent = state.place ?? 'you';
+      $('planBlock').hidden = false;
+
+      $('ballot').replaceChildren(
+        ...state.venues.map((venue) => {
+          const item = document.createElement('label');
+          item.className = 'ballot-item';
+          item.dataset.ref = venue.ref;
+
+          const box = document.createElement('input');
+          box.type = 'checkbox';
+          box.value = venue.ref;
+
+          const name = document.createElement('span');
+          name.textContent = venue.name;
+
+          const meta = document.createElement('span');
+          meta.className = 'meta';
+          meta.textContent = [venue.kind, `${venue.distance} m`].filter(Boolean).join(' · ');
+
+          // Hovering a row lifts the matching pin, so the list and the map read as
+          // one thing rather than two.
+          item.addEventListener('mouseenter', () => markers.get(venue.ref)?.openTooltip());
+          item.addEventListener('mouseleave', () => markers.get(venue.ref)?.closeTooltip());
+
+          item.append(box, name, meta);
+          return item;
+        })
+      );
+
+      drawMap(state.venues);
+    }
+
+    function drawMap(venues) {
+      if (map) return;
+
+      // Leaflet is a deferred script, so it may not have executed by the time the
+      // room state lands. Wait for it rather than silently skipping the map, and if
+      // it never arrives, drop the empty box -- the list alone is still votable.
+      if (typeof L === 'undefined') {
+        window.addEventListener(
+          'load',
+          () => (typeof L === 'undefined' ? ($('map').hidden = true) : drawMap(venues)),
+          { once: true }
+        );
+        return;
+      }
+
+      map = L.map('map', { scrollWheelZoom: false });
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19,
+        attribution: '© OpenStreetMap',
+      }).addTo(map);
+
+      for (const venue of venues) {
+        const marker = L.circleMarker([venue.lat, venue.lon], {
+          radius: 7,
+          weight: 2,
+          color: '#1f5c4b',
+          fillColor: '#1f5c4b',
+          fillOpacity: 0.55,
+        })
+          .addTo(map)
+          .bindTooltip(venue.name);
+
+        // Tapping a pin ticks the box -- on a phone the map is the easier target.
+        marker.on('click', () => {
+          const item = $('ballot').querySelector(`[data-ref="${CSS.escape(venue.ref)}"]`);
+          const box = item?.querySelector('input');
+          if (box) box.checked = !box.checked;
+        });
+
+        markers.set(venue.ref, marker);
+      }
+
+      const bounds = venues.map((v) => [v.lat, v.lon]);
+      map.fitBounds(bounds, { padding: [30, 30] });
+      // Re-measure once layout has settled, in case the container was still being
+      // sized when Leaflet initialised.
+      requestAnimationFrame(() => {
+        map.invalidateSize();
+        map.fitBounds(bounds, { padding: [30, 30] });
+      });
+    }
+
+    function collectVotes() {
+      return [...$('ballot').querySelectorAll('input:checked')].map((box) => box.value);
+    }
+
+    function collectNeeds() {
+      return [...$('needs').querySelectorAll('input:checked')].map((box) => box.value);
+    }
+
+    let needsBuilt = false;
+    async function buildNeeds(state) {
+      if (needsBuilt) return;
+      needsBuilt = true;
+
+      const { needs } = await api('/api/options');
+      $('needs').replaceChildren(
+        ...needs.map((need) => {
+          const item = document.createElement('label');
+          item.className = 'need-item';
+
+          const box = document.createElement('input');
+          box.type = 'checkbox';
+          box.value = need.id;
+          box.checked = state.yourNeeds?.includes(need.id) ?? false;
+
+          const label = document.createElement('span');
+          label.textContent = need.label;
+
+          item.append(box, label);
+          return item;
+        })
+      );
+    }
+
+    // Put the form back the way this person left it, so "Change it" is an edit rather
+    // than starting from scratch.
+    function restoreAnswer(state) {
+      if (state.budget && state.yourAmount != null) {
+        $('slider').value = state.yourAmount;
+        $('slider').dispatchEvent(new Event('input'));
+      }
+      for (const box of $('ballot').querySelectorAll('input')) {
+        box.checked = state.yourVotes?.includes(box.value) ?? false;
+      }
+      for (const box of $('needs').querySelectorAll('input')) {
+        box.checked = state.yourNeeds?.includes(box.value) ?? false;
+      }
+    }
+
+    function render(state) {
+      $('title').textContent = state.title;
+      $('kicker').textContent = [`${state.size} people`, state.place].filter(Boolean).join(' · ');
+
+      // When somebody else is paying there is no money question at all: no slider on
+      // the way in, no curve on the way out.
+      $('moneyBlock').hidden = !state.budget;
+      $('planRule').hidden = !state.budget;
+      $('curveSection').hidden = !state.budget;
+      $('moneyNote').hidden = !state.budget;
+      if (state.kind === 'plan') $('curveHeading').textContent = 'What everyone can spend';
+
+      if (state.revealed) {
+        clearInterval(pollTimer);
+        editing = false;
+        renderResult(state);
+        show('result');
+      } else if (state.expired) {
+        clearInterval(pollTimer);
+        show('expired');
+      } else if (state.submitted && !editing) {
+        renderWaiting(state);
+        show('waiting');
+      } else {
+        // Show the section first: Leaflet measures its container on init, and a
+        // hidden one measures 0x0, which strands the map at max zoom with no tiles.
+        show('ask');
+        if (state.kind === 'plan') {
+          buildBallot(state);
+          buildNeeds(state);
+        }
+        $('submit').textContent = state.submitted ? 'Save the change' : 'Done';
+      }
+    }
+
+    function renderWaiting(state) {
+      const left = state.size - state.count;
+      $('waitingCount').textContent =
+        left === 1 ? 'Waiting on the last person.' : `Waiting on ${left} of ${state.size}.`;
+      $('shareLink').value = location.href;
+      $('yourLine').textContent = !state.budget
+        ? 'Your picks are in.'
+        : state.yourAmount === 0
+          ? "You said you can't this time."
+          : `You said ${money(state.yourAmount)}.`;
+
+      $('deadlineNote').textContent = state.closesAt
+        ? `Closes ${new Date(state.closesAt).toLocaleString([], { weekday: 'long', hour: 'numeric', minute: '2-digit' })}.`
+        : '';
+
+      // Only the organizer gets this, and only once enough people have answered that
+      // the results still hide who said what.
+      $('closeBlock').hidden = !state.canClose;
+      if (state.canClose) {
+        $('closeNote').textContent =
+          `Not everyone's going to answer, are they? You can go with the ${state.count} you have.`;
+      }
+    }
+
+    function renderResult(state) {
+      const { curve, summary } = state;
+      const headline = renderVenues(state);
+
+      // With no money question the venue result is the whole answer, so it takes the
+      // headline slot the summary would have used.
+      $('summary').textContent = state.budget ? summary : (headline ?? 'Nobody picked anything.');
+
+      const you = !state.budget
+        ? ''
+        : state.yourAmount === 0
+          ? "You said you couldn't this time."
+          : `You said ${money(state.yourAmount)}.`;
+
+      // Be explicit that this was decided without everyone, so nobody reads the
+      // result as more of a mandate than it is.
+      const missing = state.size - state.count;
+      $('subline').textContent = state.closedEarly
+        ? `${you} Closed with ${missing} still to answer.`.trim()
+        : you;
+
+      $('message').value = [state.title, headline, state.budget ? summary : null]
+        .filter(Boolean)
+        .join('. ')
+        .replace(/\.\./g, '.');
+
+      renderIdeas(state);
+
+      if (!state.budget) return;
+      $('stepNote').textContent = money(curve.step);
+
+      // For a gift the bar is the size of the pot. For a plan nobody pools anything,
+      // so it's how many people are still in at that price.
+      const isPlan = state.kind === 'plan';
+      $('curve').className = 'curve' + (isPlan ? ' no-total' : '');
+      const maxTotal = Math.max(...curve.points.map((p) => p.total), 1);
+
+      $('curve').replaceChildren(
+        ...curve.points.map((p) => {
+          const row = document.createElement('div');
+          const best = isPlan ? p.price === curve.allIn?.price : p.price === curve.sweetSpot?.price;
+          row.className = 'row' + (best ? ' best' : '');
+
+          const price = document.createElement('div');
+          price.className = 'price';
+          price.textContent = money(p.price);
+
+          const wrap = document.createElement('div');
+          wrap.className = 'barwrap';
+          const bar = document.createElement('div');
+          bar.className = 'bar';
+          bar.style.width = isPlan
+            ? `${(p.count / curve.n) * 100}%`
+            : `${(p.total / maxTotal) * 100}%`;
+          const count = document.createElement('span');
+          count.className = 'count';
+          count.textContent = `${p.count} of ${curve.n}`;
+          wrap.append(bar, count);
+
+          const total = document.createElement('div');
+          total.className = 'total';
+          total.textContent = money(p.total);
+
+          row.append(price, wrap, total);
+          return row;
+        })
+      );
+
+    }
+
+    // Returns the one-line "where you're going" fragment for the copyable message,
+    // or null when this room had no ballot.
+    function renderVenues(state) {
+      const ranked = (state.result?.venues ?? []).filter((v) => v.votes > 0);
+      $('venueResult').hidden = ranked.length === 0;
+      if (!ranked.length) return null;
+
+      const { n, winner, excludes, compromised, runnerUp } = state.result;
+
+      // Say out loud why the highlighted place won, especially when it wasn't the
+      // most-voted one -- an unexplained override reads as the tool being broken.
+      if (compromised) {
+        $('venueNote').textContent =
+          `${runnerUp.name} got the most ticks, but ${winner.name} is close behind and nobody is priced out.`;
+      } else if (excludes > 0) {
+        $('venueNote').textContent = `Most picked, but ${excludes} of you would be stretched by it.`;
+      } else {
+        $('venueNote').textContent = 'Most picked first.';
+      }
+
+      $('venueList').replaceChildren(
+        ...ranked.map((venue) => {
+          const row = document.createElement('div');
+          row.className = 'venue' + (venue.ref === winner?.ref ? ' top' : '');
+
+          const name = document.createElement('div');
+          name.className = 'name';
+          name.textContent = venue.name;
+          if (venue.kind) {
+            const kind = document.createElement('span');
+            kind.className = 'kind';
+            kind.textContent = ` · ${venue.kind}`;
+            name.append(kind);
+          }
+
+          const want = document.createElement('div');
+          want.className = 'want';
+          // afford is null while the data source has no prices; saying nothing beats
+          // showing an invented figure.
+          want.textContent =
+            venue.afford == null
+              ? `${venue.votes} of ${n} want this`
+              : `${venue.votes} of ${n} want this · ${venue.afford} can afford it`;
+
+          const bar = document.createElement('div');
+          bar.className = 'votebar';
+          const fill = document.createElement('span');
+          fill.style.width = `${(venue.votes / n) * 100}%`;
+          bar.append(fill);
+
+          row.append(name, want, bar);
+          return row;
+        })
+      );
+
+      // Constraints as counts. Naming them is the whole value; naming who is not.
+      const needs = state.needs ?? [];
+      $('needsLine').textContent = needs.length
+        ? `Work around: ${needs.map((x) => `${x.count} ${x.label.toLowerCase()}`).join(', ')}.`
+        : '';
+
+      return winner ? `${winner.name} (${winner.votes} of ${n})` : null;
+    }
+
+    function renderIdeas(state) {
+      const ideas = state.ideas ?? [];
+      $('ideaSection').hidden = ideas.length === 0;
+      if (!ideas.length) return;
+
+      $('ideaHeading').textContent = `Ideas around ${money(state.pot)}`;
+      $('ideaList').replaceChildren(
+        ...ideas.map((idea) => {
+          const row = document.createElement('div');
+          row.className = 'idea-row' + (idea.yours ? ' mine' : '');
+
+          const pick = document.createElement('button');
+          pick.type = 'button';
+          pick.className = 'idea-pick';
+          pick.textContent = idea.yours ? 'Picked' : 'Pick';
+          pick.addEventListener('click', async () => {
+            pick.disabled = true;
+            try {
+              render(
+                await api(`/api/room/${roomId}/idea`, {
+                  method: 'POST',
+                  body: { token, idea: idea.id, on: !idea.yours },
+                })
+              );
+            } catch {
+              pick.disabled = false;
+            }
+          });
+
+          const label = document.createElement('a');
+          label.className = 'idea-label';
+          label.href = idea.search;
+          label.target = '_blank';
+          label.rel = 'noopener noreferrer';
+          label.textContent = idea.label;
+
+          const votes = document.createElement('span');
+          votes.className = 'idea-votes';
+          votes.textContent = idea.votes ? `${idea.votes}` : '';
+
+          row.append(pick, label, votes);
+          return row;
+        })
+      );
+    }
+
+    function copyButton(buttonId, inputId) {
+      $(buttonId).addEventListener('click', async () => {
+        const input = $(inputId);
+        try {
+          await navigator.clipboard.writeText(input.value);
+        } catch {
+          input.select(); // clipboard API needs https; selecting lets them hit cmd-C
+          return;
+        }
+        const label = $(buttonId).textContent;
+        $(buttonId).textContent = 'Copied';
+        setTimeout(() => ($(buttonId).textContent = label), 1400);
+      });
+    }
+
+    copyButton('copyLink', 'shareLink');
+    copyButton('copyMessage', 'message');
+
+    $('closeNow').addEventListener('click', async () => {
+      $('closeError').textContent = '';
+      $('closeNow').disabled = true;
+      try {
+        render(await api(`/api/room/${roomId}/close`, { method: 'POST', body: { token } }));
+      } catch (err) {
+        $('closeError').textContent = err.message;
+        $('closeNow').disabled = false;
+      }
+    });
+
+    $('slider').addEventListener('input', (e) => {
+      const v = Number(e.target.value);
+      const label = $('amountLabel');
+      label.textContent = v === 0 ? "I can't this time" : money(v);
+      label.classList.toggle('zero', v === 0);
+    });
+
+    $('changeAnswer').addEventListener('click', async () => {
+      editing = true;
+      const state = await api(`/api/room/${roomId}?t=${token}`);
+      if (state.revealed || state.expired) return render(state);
+      show('ask');
+      if (state.kind === 'plan') {
+        buildBallot(state);
+        await buildNeeds(state);
+      }
+      restoreAnswer(state);
+      $('submit').textContent = 'Save the change';
+    });
+
+    $('submit').addEventListener('click', async () => {
+      $('error').textContent = '';
+      $('submit').disabled = true;
+      editing = false;
+      try {
+        render(
+          await api(`/api/room/${roomId}/entry`, {
+            method: 'POST',
+            body: {
+              token,
+              amount: Number($('slider').value),
+              votes: collectVotes(),
+              needs: collectNeeds(),
+            },
+          })
+        );
+      } catch (err) {
+        $('error').textContent = err.message;
+        $('submit').disabled = false;
+      } finally {
+        $('submit').disabled = false;
+      }
+    });
+
+    async function load() {
+      try {
+        render(await api(`/api/room/${roomId}?t=${token}`));
+      } catch (err) {
+        clearInterval(pollTimer);
+        $('deadMessage').textContent = err.message;
+        $('title').textContent = 'Not found';
+        show('dead');
+      }
+    }
+
+    load();
+    pollTimer = setInterval(load, 4000);
+  </script>
+</body>
+</html>

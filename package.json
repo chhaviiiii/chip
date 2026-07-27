@@ -1,0 +1,14 @@
+{
+  "name": "chip",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Find the number everyone's actually comfortable with, before you ask.",
+  "scripts": {
+    "start": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning server.js",
+    "test": "node --test --disable-warning=ExperimentalWarning test/*.test.js"
+  },
+  "engines": {
+    "node": ">=22.5"
+  }
+}
