@@ -1,15 +1,15 @@
 :root {
-  --bg: #fbfaf7;
+  --bg: #fafafa;
   --panel: #ffffff;
-  --ink: #171613;
-  --muted: #6e6a60;
-  --faint: #96918a;
-  --line: #e4e0d7;
-  --accent: #1f5c4b;
-  --accent-soft: #d8e5df;
-  --warn: #8a3d1f;
-  --radius: 5px;
-  --serif: ui-serif, "Iowan Old Style", Georgia, Cambria, serif;
+  --ink: #111111;
+  --muted: #5c5c5c;
+  --faint: #8a8a8a;
+  --line: #e3e3e3;
+  --accent: #0f62fe;
+  --accent-soft: #dbe6ff;
+  --warn: #c21e2f;
+  --radius: 3px;
+  --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
   --sans: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
 }
 
@@ -34,7 +34,7 @@ main {
   padding: 4.5rem 1.5rem 6rem;
 }
 
-h1, h2, h3 { font-family: var(--serif); font-weight: 600; letter-spacing: -0.01em; }
+h1, h2, h3 { font-family: var(--mono); font-weight: 600; letter-spacing: -0.03em; }
 h1 { font-size: 2rem; line-height: 1.2; margin: 0 0 0.75rem; }
 h2 { font-size: 1.25rem; margin: 0 0 0.5rem; }
 p { margin: 0 0 1rem; }
@@ -44,7 +44,7 @@ a { color: var(--accent); text-decoration-thickness: 1px; text-underline-offset:
 .lede { font-size: 1.0625rem; color: var(--muted); margin-bottom: 2.5rem; }
 .muted { color: var(--muted); }
 .small { font-size: 0.875rem; }
-.tabular { font-variant-numeric: tabular-nums; }
+.tabular { font-family: var(--mono); font-variant-numeric: tabular-nums; }
 
 hr { border: 0; border-top: 1px solid var(--line); margin: 2.5rem 0; }
 
@@ -54,7 +54,8 @@ form { margin: 0; }
 
 label {
   display: block;
-  font-size: 0.8125rem;
+  font-family: var(--mono);
+  font-size: 0.75rem;
   font-weight: 600;
   letter-spacing: 0.02em;
   text-transform: uppercase;
@@ -80,7 +81,8 @@ input[type="text"]:focus, input[type="number"]:focus, button:focus-visible {
 }
 
 button {
-  font: inherit;
+  font-family: var(--mono);
+  font-size: 0.875rem;
   font-weight: 500;
   padding: 0.6rem 1.1rem;
   color: var(--bg);
@@ -107,6 +109,7 @@ button.ghost {
 
 .opt {
   display: flex;
+  font-family: var(--sans);
   gap: 0.7rem;
   align-items: flex-start;
   margin: 0;
@@ -127,7 +130,7 @@ button.ghost {
 .opt strong { display: block; font-weight: 600; }
 .opt .hint { color: var(--muted); font-size: 0.875rem; }
 
-.choice-inline { grid-auto-flow: column; grid-auto-columns: 1fr; }
+.choice-inline { grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr)); }
 .choice-inline .opt { padding: 0.6rem 0.7rem; font-size: 0.875rem; }
 
 /* ---------- map ballot ---------- */
@@ -143,6 +146,7 @@ button.ghost {
 
 .ballot-item {
   display: flex;
+  font-family: var(--sans);
   gap: 0.7rem;
   align-items: baseline;
   margin: 0 0 0.4rem;
@@ -163,6 +167,7 @@ button.ghost {
 .ballot-item input { accent-color: var(--accent); }
 .ballot-item .meta {
   margin-left: auto;
+  font-family: var(--mono);
   color: var(--faint);
   font-size: 0.8125rem;
   white-space: nowrap;
@@ -175,6 +180,7 @@ button.ghost {
 
 .need-item {
   display: inline-flex;
+  font-family: var(--sans);
   align-items: center;
   gap: 0.45rem;
   margin: 0;
@@ -224,6 +230,7 @@ button.ghost {
 .idea-label:hover { text-decoration: underline; }
 .idea-votes {
   margin-left: auto;
+  font-family: var(--mono);
   font-variant-numeric: tabular-nums;
   font-size: 0.875rem;
   color: var(--muted);
@@ -249,7 +256,7 @@ button.link {
   font-size: 0.9375rem;
 }
 
-.venue .want { font-size: 0.8125rem; color: var(--faint); white-space: nowrap; }
+.venue .want { font-family: var(--mono); font-size: 0.8125rem; color: var(--faint); white-space: nowrap; }
 .venue .kind { color: var(--muted); font-size: 0.8125rem; }
 .venue.top .name { font-weight: 600; }
 .venue.top .want { color: var(--accent); }
@@ -264,7 +271,7 @@ button.link {
 /* ---------- slider ---------- */
 
 .amount {
-  font-family: var(--serif);
+  font-family: var(--mono);
   font-size: 3rem;
   line-height: 1.1;
   font-variant-numeric: tabular-nums;
@@ -296,6 +303,7 @@ input[type="range"] {
   align-items: center;
   gap: 0.75rem;
   padding: 0.3rem 0;
+  font-family: var(--mono);
   font-variant-numeric: tabular-nums;
   font-size: 0.9375rem;
 }
@@ -321,7 +329,7 @@ input[type="range"] {
 .row .total { color: var(--muted); font-size: 0.875rem; }
 
 .headline {
-  font-family: var(--serif);
+  font-family: var(--mono);
   font-size: 1.375rem;
   line-height: 1.35;
   margin: 0 0 0.5rem;
@@ -372,7 +380,7 @@ input[type="range"] {
 }
 
 .waiting {
-  font-family: var(--serif);
+  font-family: var(--mono);
   font-size: 1.5rem;
   margin: 0 0 0.5rem;
 }
