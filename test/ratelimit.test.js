@@ -1,7 +1,35 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { createLimiter } from '../ratelimit.js';
+import { clientKey, createLimiter } from '../ratelimit.js';
+
+describe('clientKey', () => {
+  const req = (forwarded, socket = '10.0.0.1') => ({
+    headers: forwarded ? { 'x-forwarded-for': forwarded } : {},
+    socket: { remoteAddress: socket },
+  });
+
+  it('ignores X-Forwarded-For unless the deployment opts in', () => {
+    delete process.env.TRUST_PROXY;
+    // Otherwise anyone could mint a fresh rate-limit budget per request just by
+    // sending a header.
+    assert.equal(clientKey(req('1.2.3.4')), '10.0.0.1');
+  });
+
+  it('uses the first forwarded address when trusted', () => {
+    process.env.TRUST_PROXY = '1';
+    try {
+      assert.equal(clientKey(req('1.2.3.4, 10.0.0.9')), '1.2.3.4');
+      assert.equal(clientKey(req(null)), '10.0.0.1', 'falls back when the header is absent');
+    } finally {
+      delete process.env.TRUST_PROXY;
+    }
+  });
+
+  it('never returns undefined', () => {
+    assert.equal(clientKey({ headers: {}, socket: {} }), 'unknown');
+  });
+});
 
 // A controllable clock, so these tests assert refill behaviour without sleeping.
 function fakeClock(start = 1_000_000) {

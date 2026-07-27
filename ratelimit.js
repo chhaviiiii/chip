@@ -49,10 +49,24 @@ export function createLimiter({ capacity, refillMs, now = Date.now }) {
 
 // Behind a proxy the socket address is the proxy's. X-Forwarded-For is trivially
 // spoofed, so it is only consulted when the deployment explicitly opts in.
+let warnedAboutProxy = false;
+
 export function clientKey(req) {
+  const forwarded = req.headers['x-forwarded-for'];
+
   if (process.env.TRUST_PROXY === '1') {
-    const forwarded = req.headers['x-forwarded-for'];
     if (forwarded) return forwarded.split(',')[0].trim();
+  } else if (forwarded && !warnedAboutProxy) {
+    // Every visitor arrives from the proxy's address, so they all share one bucket
+    // and rate-limit each other. Silent, and looks exactly like the app being broken
+    // under load, so say it loudly once.
+    warnedAboutProxy = true;
+    console.warn(
+      'X-Forwarded-For is present but TRUST_PROXY is not set. Every visitor is ' +
+        'sharing a single rate-limit bucket. Set TRUST_PROXY=1 if a proxy you ' +
+        'control sits in front of this.'
+    );
   }
+
   return req.socket.remoteAddress ?? 'unknown';
 }

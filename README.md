@@ -52,6 +52,36 @@ The API tests spawn a real server on a random port against a throwaway database.
 never touch the network, so plan rooms are built directly through `db.js` rather than
 through the geocoding path.
 
+## Deploying
+
+Chip is a long-running process with a SQLite file. It needs a host that gives it both,
+so Railway, Fly, Render or a plain VPS. It will **not** work on serverless (Vercel,
+Lambda): there is no persistent process to listen, the filesystem is ephemeral so the
+database vanishes between invocations, and the rate limiter and request queues live in
+process memory.
+
+Three settings matter on any proxied host:
+
+| | Why |
+|---|---|
+| **A mounted volume**, with `CHIP_DB` pointing inside it | Otherwise `chip.db` sits on the container filesystem and **every deploy wipes every room**. |
+| `TRUST_PROXY=1` | Without it every visitor arrives from the proxy's address, so they all share one rate-limit bucket and throttle each other. Only set this behind a proxy you control. |
+| `FOURSQUARE_API_KEY` | Without it venue lookups fall back to Overpass: slower, and 504s are common. |
+
+HTTPS is required for "Use my location" to work at all. Managed hosts give you that.
+
+### Railway
+
+Add a volume mounted at `/data`, then set:
+
+```
+CHIP_DB=/data/chip.db
+TRUST_PROXY=1
+FOURSQUARE_API_KEY=...
+```
+
+Leave `PORT` alone; Railway sets it and the server reads it.
+
 ## Venue data
 
 `places.js` holds two providers behind one interface. Geocoding is always Nominatim.
